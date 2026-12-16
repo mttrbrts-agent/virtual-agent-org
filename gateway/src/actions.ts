@@ -442,7 +442,7 @@ const githubReleaseDraft: ActionSpec = {
           `Draft release: ${target}`,
           `Tag: ${str(p.tag) || "(none)"} · at ${str(p.sha).slice(0, 7) || "(no sha)"} on the default branch`,
           ...(p.name ? [`Name: ${str(p.name)}`] : []),
-          "A maintainer publishes it on GitHub, or deletes it. Publishing releases to npm.",
+          "A maintainer publishes it on GitHub, or deletes it. Publishing runs the repo's release workflow: an npm publish, or a site deploy.",
         ],
         blocks: notes ? [{ title: "Release notes", text: notes }] : [],
       },
@@ -469,7 +469,7 @@ const githubReleaseDraft: ActionSpec = {
       const ids = resolveMentions(ctx, m.names).ids;
       const lines = [
         `Draft release ${str(payload.tag)} of ${target} is ready for a maintainer${m.teams.length ? ` (${m.teams.join(", ")})` : ""}: ${r.html_url}`,
-        "Check the version and notes, then publish it on GitHub, which releases it to npm, or delete the draft.",
+        "Check the version and notes, then publish it on GitHub, which runs the repo's release workflow (an npm publish, or a site deploy), or delete the draft.",
         ...(m.notPinged.length ? [`Not pinged (no Discord id): ${m.notPinged.join(", ")}`] : []),
       ];
       try {

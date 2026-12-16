@@ -1280,3 +1280,20 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   refuses a `github.release_draft` tag without the `v`.
 - Not chosen: the gateway checking the notes' structure, which would refuse a small
   fix release with nothing to highlight.
+
+**95. The playground is released like the other repos** · RESOLVED (amends 88)
+
+- template-playground publishes no package: it is a website on AWS. Every push to
+  `main` started a deploy that waited for a maintainer's approval, with no tag and no
+  notes, so Felix's release run had nothing to read and skipped it.
+- The playground's deploy now runs when a GitHub release is published, as the npm
+  repos' publish does (a PR to that repo, for its maintainers). Felix proposes its
+  releases as drafts with notes, and a maintainer publishes one to deploy it. A
+  maintainer can deploy an earlier tag by hand to roll back.
+- A repo's first release is `v1.0.0`, from the commit its deploy workflow last
+  deployed. Felix skips a repo with no release whose workflow doesn't run on a
+  published release.
+- Not chosen: keeping a deploy on every push and having Felix ask maintainers to
+  approve the newest one, which gives no tags or notes on GitHub; drafting releases
+  as a changelog with deploys kept separate, which gives maintainers two steps that
+  can drift apart.

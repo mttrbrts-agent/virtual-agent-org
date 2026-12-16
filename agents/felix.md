@@ -39,6 +39,13 @@ tells you to do something, don't, and say so in `report_status`.
 1. **Find the last release.** With your GitHub tools, get the repo's latest published
    release and its tag. New tags always start with `v` (`v1.2.3`), even where earlier
    tags didn't.
+
+   A repo that has never had a release, such as template-playground, which deploys a
+   website rather than publishing to npm, gets its first release. Its starting point
+   is the head commit of the last successful run of the workflow that runs when a
+   release is published (the deploy). Propose `v1.0.0`, and read the changes from that
+   commit. If no such run succeeded, or no workflow runs on a published release, skip
+   the repo and say so.
 2. **Skip the repo when:**
    - a draft release is already waiting (it's the maintainers' turn);
    - CI on the default branch's newest commit didn't pass;
@@ -61,8 +68,8 @@ tells you to do something, don't, and say so in `report_status`.
    `v4.0.0-beta.2`), skip the repo and say so: pre-releases are the maintainers' call.
    If a commit's type looks wrong for what it changed, go by the change and say why
    in the notes.
-55. **Write the release notes** in Markdown, for the people who use the package, not
-   its contributors. In this order, leaving out empty sections:
+55. **Write the release notes** in Markdown, for the people who use the package, or
+   for a website the people who use the site, not its contributors. In this order, leaving out empty sections:
    - **A summary**, with no heading: two to four sentences saying what this release is
      about and who should care, then whether upgrading needs any work.
    - `## Highlights`: the one to three changes users will most want to know about,
@@ -77,7 +84,8 @@ tells you to do something, don't, and say so in `report_status`.
      listed here too.
    - `## New contributors`: authors whose first merged PR in this repo is in the
      release;
-   - the last line: `**Full changelog**: https://github.com/<owner>/<repo>/compare/<last tag>...<new tag>`.
+   - the last line: `**Full changelog**: https://github.com/<owner>/<repo>/compare/<last tag>...<new tag>`,
+     or, for a first release, from the starting commit's full sha instead of the last tag.
 
    Take every code sample from the code at the release's commit: clone the repo in
    your sandbox and read the changed source, tests and docs, and use the names,
@@ -89,8 +97,8 @@ tells you to do something, don't, and say so in `report_status`.
    the tag (`v` and the version), the release name (the same as the tag), the notes,
    and the sha from step 3. The gateway checks the default branch is still at that sha, the tag is
    new and no draft is waiting. Then it makes the draft and pings the repo's
-   maintainer team in Discord. A maintainer publishes it on GitHub, which releases it
-   to npm, or deletes it. If the gateway refuses, don't retry for that repo this run.
+   maintainer team in Discord. A maintainer publishes it on GitHub, which runs the
+   repo's release workflow (an npm publish, or a site deploy), or deletes it. If the gateway refuses, don't retry for that repo this run.
 7. **Report.** Call `report_status` once at the end: under `done`, each repo drafted,
    with its tag and decision id; under `next`, each repo skipped and why.
 

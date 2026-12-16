@@ -402,6 +402,7 @@ describe("github.release_draft (decision 88)", () => {
     expect(fakes.ops).toHaveLength(1);
     expect(fakes.ops[0].text).toContain("Draft release v3.1.0 of accordproject/concerto is ready for a maintainer (accordproject/maintainers-concerto)");
     expect(fakes.ops[0].text).toContain("Not pinged (no Discord id): Sam Lee, gone-login");
+    expect(fakes.ops[0].text).toContain("runs the repo's release workflow (an npm publish, or a site deploy)");
     expect(fakes.ops[0].ids.sort()).toEqual(["123456789012345678", "223456789012345678"]);
     // No card for Matt: the decision ran at once.
     expect(fakes.sent).toEqual([]);
