@@ -14,11 +14,10 @@ import { afterReview, autoApproveSummary, onRevertOutcome } from "./autoApprove"
 import { recordGithubWrite } from "./githubWrites";
 import { memberOf } from "./people";
 import {
-  GATEWAY_LABEL, KIND_LABELS, blockedNote, blockedOnly, checklist, ciApprovalRisks, failed, mergeCard, mergeChecks, parseAssessment, parseFindings, prFacts, publicTextProblems, queueFrom, renderReview, reviewConfig, reviewLabels, type PrFacts, type ReviewFinding,
+  GATEWAY_LABEL, KIND_LABELS, BLOCKED_PREFIX, blockedKey, blockedLine, blockedOnly, checklist, ciApprovalRisks, failed, mergeCard, mergeChecks, parseAssessment, parseFindings, prFacts, publicTextProblems, queueFrom, renderReview, reviewConfig, reviewLabels, type PrFacts, type ReviewFinding,
 } from "./review";
 import { maxRisk, toRisk, type Risk } from "./risk";
 import { schemaProblems } from "./schema";
-import { discordSafe } from "./status";
 import { MAX_DOCUMENT_CHARS, MAX_RESENT_CARDS, READS_ALL_DECISIONS, TOOLS, isToolName, type ToolName, type ToolSpec } from "./toolDefs";
 import { isTechWg } from "./vimeo";
 
@@ -183,16 +182,25 @@ const HANDLERS: Record<ToolName, Handler> = {
   get_status: async (ctx, { input }) => {
     const who = typeof input.agent === "string" && input.agent ? input.agent.toLowerCase() : undefined;
     const fortnightAgo = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 19).replace("T", " ");
-    const [statuses, tasks, controls, changes] = await Promise.all([
+    const [statuses, tasks, controls, changes, blocked] = await Promise.all([
       ctx.db.latestStatuses(who),
       ctx.db.openTasks(who),
       ctx.db.allAgentStatuses(),
       ctx.db.recentChanges(fortnightAgo, who),
+      ctx.db.statesWithPrefix<{ line: string }>(BLOCKED_PREFIX),
     ]);
     const active = Object.values(ctx.network.agents)
       .filter((a) => a.phase <= ctx.network.current_phase)
       .map((a) => a.name);
-    return JSON.stringify({ active_agents: active, controls, statuses, open_tasks: tasks, changes: changes.map(changeView) });
+    return JSON.stringify({
+      active_agents: active,
+      controls,
+      statuses,
+      open_tasks: tasks,
+      changes: changes.map(changeView),
+      // Decision 98: PRs ready except that GitHub blocks them, for the check-in.
+      blocked_on_github: blocked.map((b) => ({ pr: b.value.line, since: b.updated_at })),
+    });
   },
 
   get_scorecard: async (ctx, { input }) => {
@@ -500,8 +508,8 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     const review = await ctx.db.latestReview(f.target, f.sha);
     const checks = mergeChecks(f, sha, review);
     if (failed(checks).length) {
-      const told = blockedOnly(f, checks) && (await tellBlocked(ctx, agent, sessionId, f, review));
-      throw new ToolError(`Not queued. The merge can't go ahead yet:\n${checklist(failed(checks))}\nDon't retry in this session; report it.${told ? " Matt has been told the PR is ready but blocked on GitHub." : ""}`);
+      const listed = blockedOnly(f, checks) && (await recordBlocked(ctx, agent, sessionId, f, review));
+      throw new ToolError(`Not queued. The merge can't go ahead yet:\n${checklist(failed(checks))}\nDon't retry in this session; report it.${listed ? " The gateway lists it in Ada's next check-in as ready but blocked on GitHub." : ""}`);
     }
     risk = maxRisk(risk, f.risk === "high" ? "high" : "medium");
     // C-6: the card carries what Matt needs to check the merge from the card alone.
@@ -569,6 +577,7 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
     session_id: sessionId,
   });
   if (reviewId) await ctx.db.linkMerge(reviewId, d.id);
+  if (kind === "github.merge") await ctx.db.deleteState(blockedKey(n.target));
   const replaced = REPLACEABLE.includes(kind) ? await replaceOpen(ctx, d) : [];
   await postDecision(ctx, d);
   const also = replaced.length ? ` It replaces ${replaced.join(", ")}, which won't be posted.` : "";
@@ -576,31 +585,23 @@ async function requestAction(ctx: Ctx, agent: string, sessionId: string, input: 
 }
 
 /**
- * Decision 81: tells the owner, once per head, that a PR is ready except that GitHub
- * blocks it. Nothing to approve here: an approval on GitHub wakes Mira to propose the
- * merge (decision 62). Sent where his cards go; Telegram if Discord can't take it.
- * Returns whether he has been told. A failure is audited and never changes the refusal.
+ * Decision 81, amended by 98: a PR ready except that GitHub blocks it is recorded, one
+ * entry per PR at its latest head, and Ada lists it in her next check-in rather than
+ * the owner getting a message for each. Nothing to approve: an approval on GitHub wakes
+ * Mira to propose the merge (decision 62). The entry goes when the merge is queued or
+ * the PR closes. Returns whether it was recorded; a failure is audited and never changes
+ * the refusal.
  */
-async function tellBlocked(ctx: Ctx, agent: string, sessionId: string, f: PrFacts, review: Review | null): Promise<boolean> {
-  const claim = `merge_blocked:${f.target.toLowerCase()}@${f.sha}`;
-  if (!(await ctx.db.claimEvent(claim))) return true;
+async function recordBlocked(ctx: Ctx, agent: string, sessionId: string, f: PrFacts, review: Review | null): Promise<boolean> {
   try {
-    const app = ctx.network.approvals_app ?? "both";
-    let onDiscord = false;
-    if (app !== "telegram" && ctx.dc && ctx.ownerDiscordId) {
-      try {
-        await ctx.dc.dm(ctx.ownerDiscordId, { content: blockedNote(f, review, discordSafe(f.title)) });
-        onDiscord = true;
-      } catch (e) {
-        await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.discord_error", detail: { target: f.target, error: String(e) } });
-      }
-    }
-    if (!onDiscord || app !== "discord") await ctx.tg.send(ctx.ownerChatId, blockedNote(f, review, f.title));
-    await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.merge_blocked_notice", detail: { target: f.target, sha: f.sha, review_decision: f.review_decision } });
+    const key = blockedKey(f.target);
+    const earlier = await ctx.db.getState<{ sha: string }>(key);
+    if (earlier?.value.sha === f.sha) return true;
+    await ctx.db.setState(key, { target: f.target, sha: f.sha, line: blockedLine(f, review) });
+    await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.merge_blocked_listed", detail: { target: f.target, sha: f.sha, review_decision: f.review_decision } });
     return true;
   } catch (e) {
-    await ctx.db.releaseEvent(claim);
-    await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.telegram_error", detail: { target: f.target, error: String(e) } });
+    await ctx.db.audit({ agent, session_id: sessionId, event_type: "gateway.merge_blocked_error", detail: { target: f.target, error: String(e) } }).catch(() => undefined);
     return false;
   }
 }

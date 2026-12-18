@@ -317,18 +317,15 @@ export function blockedOnly(f: PrFacts, checks: Check[]): boolean {
   return bad.length === 1 && bad[0].name === "mergeable" && f.mergeable === "MERGEABLE" && f.merge_state === "BLOCKED";
 }
 
-/** What the owner is told about such a PR. GitHub doesn't say why it blocks, so the note gives its review status. */
-export function blockedNote(f: PrFacts, review: Review | null, title: string): string {
+/** Where the gateway keeps each PR blocked only by GitHub until Ada's check-in lists it (decision 98). */
+export const BLOCKED_PREFIX = "merge_blocked:";
+export const blockedKey = (target: string) => `${BLOCKED_PREFIX}${target.toLowerCase()}`;
+
+/** One check-in line about such a PR. GitHub doesn't say why it blocks, so the line gives its review status. */
+export function blockedLine(f: PrFacts, review: Review | null): string {
   const [repo, number] = f.target.split("#");
-  return [
-    `Ready, but blocked on GitHub: ${f.target} at ${f.sha.slice(0, 7)}`,
-    `"${title}" by ${f.author ?? "unknown"} · ${f.risk} risk · ${review ? `${review.id}, nothing blocking` : "no review"} · CI ${f.ci}`,
-    `https://github.com/${repo}/pull/${number}`,
-    `GitHub's review status: ${f.review_decision ?? "none reported"}`,
-    f.review_decision === "REVIEW_REQUIRED"
-      ? "It needs a maintainer's approval on GitHub. Once every merge check passes, Mira proposes the merge and you get a card."
-      : "GitHub doesn't give the reason; check the PR's merge box. Once every merge check passes, Mira proposes the merge and you get a card.",
-  ].join("\n");
+  const why = f.review_decision === "REVIEW_REQUIRED" ? "needs a maintainer's approval on GitHub" : `GitHub's review status ${f.review_decision ?? "not reported"}; check the PR's merge box`;
+  return `${f.target} at ${f.sha.slice(0, 7)}, "${f.title}" by ${f.author ?? "unknown"} · ${f.risk} risk · ${review ? `${review.id}, nothing blocking` : "no review"} · CI ${f.ci} · ${why} · https://github.com/${repo}/pull/${number}`;
 }
 
 const FINDING_CARD_MAX = 400;

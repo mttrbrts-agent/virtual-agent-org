@@ -128,8 +128,9 @@ threads, and, for a high-risk PR, a maintainer's approval on GitHub. For a low o
 medium-risk PR, the owner's approval of the card stands in for it (C-6). The
 card lists the checks, with the files and lines changed, the review's findings by
 severity, the CI runs and links to the PR and diff. If the only failed check is that
-GitHub reports the PR blocked, the gateway tells the owner once per head, with the link;
-an approval on GitHub then leads to a merge proposal (decision 81).
+GitHub reports the PR blocked, the gateway records it and Ada lists it in her next
+check-in, with the link; an approval on GitHub then leads to a merge proposal (decisions
+81, 98).
 
 After the review check posts its review, the gateway decides in code whether to approve
 the PR itself (decision 87), borrowing two ideas: an AI reviewer approves only what the

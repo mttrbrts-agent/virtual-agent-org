@@ -139,7 +139,8 @@ export const TOOLS = {
   get_status: {
     owner: "ada",
     description:
-      "Latest status reports and open tasks, for one agent or all. open_tasks includes blocked ones (status blocked) and, in follows_up, the task or decision each follow-up was assigned for.",
+      "Latest status reports and open tasks, for one agent or all. open_tasks includes blocked ones (status blocked) and, in follows_up, the task or decision each follow-up was assigned for. " +
+      "blocked_on_github lists PRs ready to merge except that GitHub blocks them, usually for want of a maintainer's approval.",
     input_schema: { type: "object", properties: { agent: str("Agent name; omit for all") } },
   },
   get_scorecard: {

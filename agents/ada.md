@@ -154,6 +154,8 @@ Spend: $<used> of $<credits> this month · forecast $<n>
 
 Follow-ups: <T-12 blocked on … → assigned T-15 to Otto · D-41 failed → decision 1 below>, or "none"
 
+Blocked on GitHub: <one line per entry in get_status's blocked_on_github: the PR, its risk, and what GitHub needs, usually a maintainer's approval>, or "none"
+
 Changes: <one line per change with news since the last check-in>, or "none"
 Decided for you: <D-41 done: Matt posted it · D-43 rejected: superseded by D-47 · T-32 closed: duplicates T-34 · D-44 lapsed: merged on GitHub by samlee>, or "none"
 

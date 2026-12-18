@@ -4,11 +4,12 @@ import { decisionCard, discordCard, discordCardFits } from "../src/format";
 import { parseTarget } from "../src/github";
 import { splitText } from "../src/telegram";
 import { PR_REVIEW_SKILL, handleTool } from "../src/tools";
+import { lapseOldHeads, onClosed } from "../src/githubEvents";
 import { autoApproveCommand } from "../src/autoApprove";
 import { handleUpdate } from "../src/commands";
 import type { AutoApproveConfig, Person } from "../src/config";
 import type { Review } from "../src/db";
-import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, autoApproveMode, factsFrom, parseAssessment, type Assessment, type Severity } from "../src/review";
+import { APPROVAL_BODY, DEFAULT_REVIEW, autoApproveEligibility, blockedKey, autoApproveMode, factsFrom, parseAssessment, type Assessment, type Severity } from "../src/review";
 import { HEAD, NETWORK, SAFE_WORKFLOW, fakeGitHub, makeTestCtx, type FakePr } from "./helpers";
 
 describe("parsing", () => {
@@ -386,20 +387,23 @@ describe("merge checks (decision 35)", () => {
     await expect(merge(ctx, await reviewed(ctx, fakes))).rejects.toThrow(why);
   });
 
-  describe("a PR blocked only by GitHub (decision 81)", () => {
+  describe("a PR blocked only by GitHub (decisions 81, 98)", () => {
     const blocked = { mergeState: "BLOCKED", reviews: [] };
-    const notes = (fakes: any) => [...fakes.dms.map((m: any) => m.content), ...fakes.sent.map((m: any) => m.text)].filter((t: string) => t.includes("Ready, but blocked on GitHub"));
+    const listed = async (ctx: any) => JSON.parse(await handleTool(ctx, "ada", "sesn_ada", "get_status", {})).blocked_on_github as { pr: string; since: string }[];
+    const messages = (fakes: any) => [...fakes.dms.map((m: any) => m.content), ...fakes.sent.map((m: any) => m.text)].filter((t: string) => t.includes("blocked on GitHub"));
 
-    it("is refused, and the owner is told once per head, with nothing to approve", async () => {
+    it("is refused and listed for Ada's check-in once, with no message to the owner", async () => {
       const { ctx, fakes, gh } = setup(blocked);
       ctx.network.approvals_app = "discord";
       const sid = await reviewed(ctx, fakes);
-      await expect(merge(ctx, sid)).rejects.toThrow(/✗ mergeable: GitHub reports BLOCKED[^]*Matt has been told/);
+      await expect(merge(ctx, sid)).rejects.toThrow(/✗ mergeable: GitHub reports BLOCKED[^]*Ada's next check-in/);
       await expect(merge(ctx, sid)).rejects.toThrow(/GitHub reports BLOCKED/);
-      expect(notes(fakes)).toHaveLength(1);
-      expect(notes(fakes)[0]).toContain("https://github.com/accordproject/concerto/pull/12");
-      expect(notes(fakes)[0]).toContain("GitHub's review status: REVIEW_REQUIRED");
-      expect(notes(fakes)[0]).toContain("maintainer's approval");
+      const prs = await listed(ctx);
+      expect(prs).toHaveLength(1);
+      expect(prs[0].pr).toContain("accordproject/concerto#12 at abcdef1");
+      expect(prs[0].pr).toContain("https://github.com/accordproject/concerto/pull/12");
+      expect(prs[0].pr).toContain("needs a maintainer's approval on GitHub");
+      expect(messages(fakes)).toEqual([]);
       expect(await ctx.db.listDecisions({ status: "open" })).toEqual([]);
       expect(gh.merged).toEqual([]);
     });
@@ -407,8 +411,9 @@ describe("merge checks (decision 35)", () => {
     it("doesn't claim an approval is missing when GitHub doesn't say so", async () => {
       const { ctx, fakes } = setup({ mergeState: "BLOCKED" });
       await expect(merge(ctx, await reviewed(ctx, fakes))).rejects.toThrow(/BLOCKED/);
-      expect(notes(fakes)[0]).toContain("GitHub's review status: APPROVED");
-      expect(notes(fakes)[0]).not.toContain("needs a maintainer's approval");
+      const [pr] = await listed(ctx);
+      expect(pr.pr).toContain("GitHub's review status APPROVED");
+      expect(pr.pr).not.toContain("needs a maintainer's approval");
     });
 
     it.each([
@@ -416,23 +421,31 @@ describe("merge checks (decision 35)", () => {
       ["it conflicts", { mergeable: "CONFLICTING" as const, mergeState: "DIRTY", reviews: [] }],
       ["it is behind its base", { mergeState: "BEHIND", reviews: [] }],
       ["it is high risk", { ...blocked, additions: 300, deletions: 200 }],
-    ])("sends nothing when %s", async (_why, pr) => {
+    ])("lists nothing when %s", async (_why, pr) => {
       const { ctx, fakes } = setup(pr);
       await expect(merge(ctx, await reviewed(ctx, fakes))).rejects.toThrow(/can't go ahead yet/);
-      expect(notes(fakes)).toEqual([]);
+      expect(await listed(ctx)).toEqual([]);
     });
 
-    it("goes to Telegram when Discord fails, and a failed send can be tried again", async () => {
-      const { ctx, fakes } = setup(blocked);
+    it("leaves the list when the merge is queued", async () => {
+      const { ctx, fakes, gh } = setup(blocked);
       const sid = await reviewed(ctx, fakes);
-      ctx.network.approvals_app = "discord";
-      (ctx.dc as any).dm = async () => Promise.reject(new Error("Discord is down"));
-      const send = ctx.tg.send.bind(ctx.tg);
-      (ctx.tg as any).send = async () => Promise.reject(new Error("Telegram is down"));
-      await expect(merge(ctx, sid)).rejects.toThrow(/Not queued/);
-      (ctx.tg as any).send = send;
-      await expect(merge(ctx, sid)).rejects.toThrow(/Matt has been told/);
-      expect(fakes.sent.filter((m) => m.text.includes("Ready, but blocked on GitHub"))).toHaveLength(1);
+      await expect(merge(ctx, sid)).rejects.toThrow(/BLOCKED/);
+      gh.pr.mergeState = "CLEAN";
+      expect(await merge(ctx, sid)).toMatch(/Queued as/);
+      expect(await listed(ctx)).toEqual([]);
+    });
+
+    it("leaves the list when the PR closes or gets new commits", async () => {
+      const { ctx, fakes } = setup(blocked);
+      await expect(merge(ctx, await reviewed(ctx, fakes))).rejects.toThrow(/BLOCKED/);
+      await lapseOldHeads(ctx, T, HEAD);
+      expect(await listed(ctx)).toHaveLength(1);
+      await lapseOldHeads(ctx, T, "0123456789abcdef");
+      expect(await listed(ctx)).toEqual([]);
+      await ctx.db.setState(blockedKey(T), { target: T, sha: HEAD, line: "x" });
+      await onClosed(ctx, T, "merged", "samlee");
+      expect(await listed(ctx)).toEqual([]);
     });
   });
 

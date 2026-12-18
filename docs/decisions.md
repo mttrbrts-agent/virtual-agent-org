@@ -1335,3 +1335,15 @@ asks to revisit it), **OPEN**, **SUPERSEDED**.
   public with no approval; Juno, the long-term home for outward posts, who isn't active
   in phase 1; letting the repo's maintainers approve announcements, since the channel
   is public and releases are few.
+
+**98. PRs blocked on GitHub go in Ada's check-in** · RESOLVED (amends 81)
+
+- Decision 81 sent the owner a message for every PR that was ready except that GitHub
+  blocked it. There is nothing for him to approve in one, and they arrived as Discord
+  notifications through the day.
+- The gateway now records each such PR, one entry per PR at its latest head, and Ada
+  lists them under "Blocked on GitHub" in her every-other-day check-in, read from
+  `get_status`. An entry goes when the merge is queued, the PR closes or merges, or it
+  gets new commits.
+- The merge is still refused, and once every check passes Mira proposes it (decision 62).
+- Cost: up to two days before the owner hears of a blocked PR.

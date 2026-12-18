@@ -17,7 +17,7 @@ schedules:
       assign each blocked task, failed decision and task idle more than 4 days to an agent
       who can fix it, or put it to Matt as a decision, never twice for the same id. Then send
       Matt one check-in message with send_to_matt in the standard format, with the
-      follow-ups and any new change results listed.
+      follow-ups, the PRs blocked on GitHub and any new change results listed.
 
   - name: ada-weekly-evaluation
     agent: ada

@@ -11,7 +11,7 @@ import { outOfSubrequests, type Ctx } from "./context";
 import { AFTER_RERUN, type GitHubEvent, type Wake } from "./db";
 import { parseTarget, type RepoRef } from "./github";
 import { noteAuthFailure } from "./health";
-import { FIRST_TIME, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
+import { FIRST_TIME, blockedKey, checklist, failed, mergeChecks, prFacts, type PrFacts } from "./review";
 
 /** Decision kinds about one PR or issue that closing it makes pointless. */
 export const ENDED_BY_CLOSE = ["github.merge", "github.close", "github.approve_ci", "github.comment", "github.first_response", "github.rerun_ci", "github.fix_pr"];
@@ -199,10 +199,13 @@ export async function onClosed(ctx: Ctx, target: string, how: "merged" | "closed
   const review = await ctx.db.latestReview(target);
   if (review && !review.outcome) await ctx.db.setReviewOutcome(target, how, `${how} on GitHub${by}`);
   await ctx.db.dropWakesFor(target, `${how} on GitHub`);
+  await ctx.db.deleteState(blockedKey(target));
 }
 
 /** New commits: decisions made for an older head lapse, since the gateway's head check would refuse them. */
 export async function lapseOldHeads(ctx: Ctx, target: string, head: string) {
+  const blocked = await ctx.db.getState<{ sha: string }>(blockedKey(target));
+  if (blocked && !head.startsWith(blocked.value.sha)) await ctx.db.deleteState(blockedKey(target));
   for (const d of await ctx.db.openDecisionsOn(target)) {
     const sha = String(safeJson(d.payload).sha ?? "");
     if (TIED_TO_HEAD.includes(d.kind) && sha && !head.startsWith(sha)) {
