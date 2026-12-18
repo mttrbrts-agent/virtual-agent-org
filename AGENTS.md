@@ -157,6 +157,12 @@ only for a fork without the workflow, or when a run fails.
   DCO sign-off (`git commit -s`) whose name and email match the author. PR titles use the same form.
 - **Spec PRs.** Spec and permission changes go to Matt as PRs; agents can only
   propose them.
+- **PRs on accordproject repos from a cloud session.** A cloud Claude Code session can't
+  open a PR on an `accordproject` repo: it can only use GitHub on repos it may push to,
+  and the agent account pushes only to its forks. Push the branch to the fork, then ask
+  to use the folder Matt's Mac shares through Remote Control, and run `gh pr create`
+  there. If the Mac isn't available, give Matt a prefilled compare link
+  (`https://github.com/accordproject/<repo>/compare/main...mttrbrts-agent:<branch>?expand=1`).
 
 ## Open items
 
